@@ -12,13 +12,15 @@ unverified until the owner tries it on his PC.
 
 The database is a temp copy; the model client is a stub; no
 production writes, no audio is ever sent anywhere (the served
-JavaScript contains no network call).
+JavaScript makes no call to any host other than this same
+localhost server — Step 60: the chat submits turns with fetch
+to /api/chat on this server, nothing else).
 """
 
-import hashlib
 import re
 import shutil
 import sqlite3
+import sys
 import tempfile
 import threading
 import unittest
@@ -31,8 +33,14 @@ from agent import ui
 from agents import watchlist_foundation as wf
 
 BASE = Path(__file__).resolve().parent
+sys.path.insert(0, str(BASE))
+
+from db_fingerprint import (  # noqa: E402
+    cleanup_temp_dir,
+    content_fingerprint,
+    temp_dir_with_db_cleanup,
+)
 PROD_DB = BASE / "database" / "assistant.db"
-PROD_HASH = "36862922c0babfb2569369d297bbd1a91579573bd51133b1f9b8aa56cc089187"
 
 # A control whose name, action, or label suggests trading must
 # never appear in the served HTML.
@@ -41,10 +49,6 @@ _FORBIDDEN_CONTROL_RE = re.compile(
     r"place_order|checkout)",
     re.IGNORECASE,
 )
-
-
-def _hash(path):
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 def _domcontentloaded_blocks(js):
@@ -98,10 +102,11 @@ class _ServerCase(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.tmp = tempfile.TemporaryDirectory()
+        cls.tmp = temp_dir_with_db_cleanup()
         root = Path(cls.tmp.name)
         cls.db_path = str(root / "test.db")
         shutil.copy(PROD_DB, cls.db_path)
+        cls._prod_fp_before = content_fingerprint(PROD_DB)
 
         cls.store_dir = str(root / "watchlist")
         wf.add_ticker("MSFT", "owner_core",
@@ -141,9 +146,9 @@ class _ServerCase(unittest.TestCase):
         cls.server.shutdown()
         cls.server.server_close()
         cls.thread.join(timeout=5)
-        cls.tmp.cleanup()
-        assert _hash(PROD_DB) == PROD_HASH, (
-            "production DB hash changed during browser voice tests")
+        cleanup_temp_dir(cls.tmp)
+        assert content_fingerprint(PROD_DB) == cls._prod_fp_before, (
+            "production DB changed during browser voice tests")
 
     # -- HTTP helpers -------------------------------------------------
 
@@ -299,11 +304,17 @@ class TestVoiceJavaScript(_ServerCase):
         self.assertIn("Microphone access was denied", js)
         self.assertIn("Spoken replies are not supported", js)
 
-    def test_voice_js_makes_no_network_calls(self):
+    def test_voice_js_makes_no_external_network_calls(self):
+        # Step 60: the chat submits turns with fetch to /api/chat
+        # on this same localhost server — the only fetch in the
+        # served JavaScript, and a relative URL, so nothing ever
+        # leaves this machine. Voice itself still sends nothing
+        # anywhere.
         js = self.chat_js()
         self.assertNotIn("http://", js)
         self.assertNotIn("https://", js)
-        self.assertNotIn("fetch(", js)
+        self.assertEqual(js.count("fetch("), 1)
+        self.assertIn('fetch("/api/chat"', js)
         self.assertNotIn("XMLHttpRequest", js)
 
     def test_css_has_voice_styles(self):
