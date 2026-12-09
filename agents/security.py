@@ -189,7 +189,8 @@ def scan_git_history(repo_root=None):
         proc = subprocess.run(
             ["git", "-C", str(repo_root), "log", "--all",
              "--format=COMMIT:%H", "-p", "--", "."],
-            capture_output=True, text=True, timeout=300)
+            capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=300)
     except (OSError, subprocess.TimeoutExpired) as exc:
         result["reason"] = f"git log could not run: {exc}"
         return result

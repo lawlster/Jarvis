@@ -286,7 +286,8 @@ def check_tests(run=False, timeout=600, command=None):
     try:
         proc = subprocess.run(
             cmd, cwd=str(PROJECT_ROOT), capture_output=True,
-            text=True, timeout=timeout)
+            text=True, encoding="utf-8", errors="replace",
+            timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return _check("tests", "fail",
                       f"test suite could not run: {exc}", {})

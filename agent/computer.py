@@ -475,7 +475,8 @@ def run_command(root, command, args=(), approved=False,
     try:
         proc = subprocess.run(
             [command, *args], cwd=str(Path(root).resolve()),
-            capture_output=True, text=True, shell=False,
+            capture_output=True, text=True, encoding="utf-8",
+            errors="replace", shell=False,
             timeout=timeout)
     except subprocess.TimeoutExpired:
         _append_audit(log_dir, _audit_record(
